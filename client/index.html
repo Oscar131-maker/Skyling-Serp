@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skyling Serp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <aside>
+        <div class="logo">Skyling Serp</div>
+        <button class="btn-new" onclick="resetView()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 5v14M5 12h14"/>
+            </svg>
+            Nueva keyword
+        </button>
+        
+        <div id="history-list" class="history-list">
+            <!-- Items injected by JS -->
+        </div>
+    </aside>
+
+    <main>
+        <!-- View 1: Input -->
+        <div id="search-view" class="search-view">
+            <h2 class="search-title">Ingresar Nueva Keyword</h2>
+            <div class="search-input-wrapper">
+                <input type="text" id="keyword-input" class="search-input" placeholder="diseño web corporativo...">
+                <button class="search-btn" onclick="performSearch()">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M5 12h14M12 5l7 7-7 7"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- View 2: Results -->
+        <div id="results-view" class="results-view">
+            <h2 class="search-title">Resultado de las Serp</h2>
+            <div id="results-list" class="results-list">
+                <!-- Results injected by JS -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Notification/Toast area could be added -->
+    <div id="notification-area" style="position: fixed; bottom: 20px; right: 20px; z-index: 100;"></div>
+
+    <script src="script.js"></script>
+</body>
+</html>

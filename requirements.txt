@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+requests
+beautifulsoup4
+lxml
+pydantic
+python-dotenv
+sqlalchemy
+psycopg2-binary
