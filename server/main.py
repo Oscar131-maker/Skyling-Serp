@@ -6,7 +6,7 @@ import http.client
 import requests
 from pathlib import Path
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, Body, Depends
+from fastapi import FastAPI, HTTPException, Body, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -14,6 +14,8 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime
 import uuid
 import uvicorn
+import base64
+import secrets
 from dotenv import load_dotenv
 
 # Database Imports
@@ -32,6 +34,8 @@ load_dotenv(dotenv_path=env_path)
 
 SERPER_API_KEY = os.getenv("SERPER_API_KEY")
 DATABASE_URL = os.getenv("DATABASE_URL")
+APP_USERNAME = os.getenv("APP_USERNAME", "admin")
+APP_PASSWORD = os.getenv("APP_PASSWORD", "password123")
 
 # --- DATABASE SETUP ---
 # If no DATABASE_URL is set (api not connected to db yet), utilize sqlite for local fallback or error?
@@ -71,6 +75,48 @@ def get_db():
         db.close()
 
 app = FastAPI()
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    # Allow OPTIONS requests (CORS preflight) to always pass if needed, 
+    # though usually browser handles auth on preflight differently. 
+    # For strict security on a simple tool, we can block everything.
+    
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    # Check Basic Auth
+    auth_header = request.headers.get("Authorization")
+    if not auth_header:
+        return Response(
+            status_code=401,
+            headers={"WWW-Authenticate": "Basic realm='Restricted Area'"},
+            content="Unauthorized"
+        )
+
+    try:
+        scheme, credentials = auth_header.split()
+        if scheme.lower() != 'basic':
+            return Response(status_code=401, headers={"WWW-Authenticate": "Basic"}, content="Invalid Auth Scheme")
+        
+        decoded = base64.b64decode(credentials).decode("ascii")
+        username, _, password = decoded.partition(":")
+        
+        # Secure comparison
+        is_user_ok = secrets.compare_digest(username, APP_USERNAME)
+        is_pass_ok = secrets.compare_digest(password, APP_PASSWORD)
+        
+        if not (is_user_ok and is_pass_ok):
+            return Response(
+                status_code=401,
+                headers={"WWW-Authenticate": "Basic realm='Restricted Area'"},
+                content="Invalid Credentials"
+            )
+            
+    except Exception:
+        return Response(status_code=401, headers={"WWW-Authenticate": "Basic"}, content="Auth Error")
+
+    return await call_next(request)
 
 # CORS
 app.add_middleware(
