@@ -19,13 +19,42 @@ import secrets
 from dotenv import load_dotenv
 
 # Database Imports
-from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc
+from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 
 # Configure Logging
-logging.basicConfig(level=logging.INFO)
+from collections import deque
+
+class InMemoryLogHandler(logging.Handler):
+    def __init__(self, maxlen=150):
+        super().__init__()
+        self.logs = deque(maxlen=maxlen)
+
+    def emit(self, record):
+        try:
+            log_entry = {
+                "timestamp": datetime.now().isoformat(),
+                "level": record.levelname,
+                "message": self.format(record),
+                "name": record.name,
+                "filename": record.filename,
+                "lineno": record.lineno
+            }
+            self.logs.append(log_entry)
+        except Exception:
+            self.handleError(record)
+
+log_handler = InMemoryLogHandler(150)
+log_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+log_handler.setFormatter(log_formatter)
+
+# Add handler to root logger and our app logger
+logging.getLogger().addHandler(log_handler)
+logging.getLogger().setLevel(logging.INFO)
+
 logger = logging.getLogger("SkylingSerp")
+logger.addHandler(log_handler)
 
 # Load Environment Variables
 # Explicitly load .env from the server directory for local dev
@@ -211,11 +240,33 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
             }
             conn.request("POST", "/search", payload, headers)
             res = conn.getresponse()
-            data = res.read()
-            response_data = json.loads(data.decode("utf-8"))
+            status = res.status
+            raw_body = res.read().decode("utf-8")
+            
+            logger.info(f"Serperdev API requested. Query: '{query}'. HTTP Status: {status}")
+            
+            if status != 200:
+                logger.error(f"Serperdev API Error (Status {status}): {raw_body}")
+                try:
+                    error_json = json.loads(raw_body)
+                    error_msg = error_json.get("message") or error_json.get("error") or raw_body
+                except Exception:
+                    error_msg = raw_body
+                raise HTTPException(
+                    status_code=status if status in [400, 401, 403, 429] else 500,
+                    detail=f"Serperdev API Error: {error_msg}"
+                )
+            
+            response_data = json.loads(raw_body)
+            if "organic" not in response_data and "message" in response_data:
+                logger.warning(f"Serperdev API returned 200 but error/warning message found: {response_data['message']}")
+                raise HTTPException(status_code=400, detail=response_data["message"])
+                
             final_results = response_data.get("organic", [])
             final_raw = response_data
             
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Error in search: {e}")
             raise HTTPException(status_code=500, detail=str(e))
@@ -294,6 +345,102 @@ def scrape_headers(request: Dict[str, str] = Body(...)):
     except Exception as e:
         logger.error(f"Error scraping {url}: {e}")
         return {"error": str(e), "headers": []}
+
+@app.get("/api/logs")
+def get_server_logs():
+    return list(log_handler.logs)
+
+@app.get("/api/diagnostics")
+def get_diagnostics(db: Session = Depends(get_db)):
+    # Check DB connection
+    db_ok = False
+    db_error = None
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception as e:
+        db_error = str(e)
+    
+    # Serper Key Status
+    has_key = bool(SERPER_API_KEY)
+    key_preview = ""
+    if has_key:
+        key_preview = SERPER_API_KEY[:4] + "..." + SERPER_API_KEY[-4:] if len(SERPER_API_KEY) > 8 else "***"
+        
+    return {
+        "database": {
+            "connected": db_ok,
+            "url_type": "postgresql" if "postgres" in DATABASE_URL else ("sqlite" if "sqlite" in DATABASE_URL else "other"),
+            "error": db_error
+        },
+        "serper": {
+            "configured": has_key,
+            "key_preview": key_preview
+        },
+        "environment": {
+            "timestamp": datetime.now().isoformat()
+        }
+    }
+
+@app.post("/api/diagnostics/test-serper")
+def test_serper_api(request: Dict[str, str] = Body(...)):
+    test_query = request.get("q", "test")
+    if not SERPER_API_KEY:
+        return {
+            "success": False,
+            "message": "No SERPER_API_KEY environment variable configured.",
+            "status_code": None,
+            "raw_response": None
+        }
+        
+    try:
+        conn = http.client.HTTPSConnection("google.serper.dev")
+        payload = json.dumps({
+            "q": test_query,
+            "gl": "es",
+            "hl": "es",
+            "num": 1
+        })
+        headers = {
+            'X-API-KEY': SERPER_API_KEY,
+            'Content-Type': 'application/json'
+        }
+        conn.request("POST", "/search", payload, headers)
+        res = conn.getresponse()
+        status = res.status
+        response_headers = {k: v for k, v in res.getheaders()}
+        body = res.read().decode("utf-8")
+        
+        try:
+            body_parsed = json.loads(body)
+        except Exception:
+            body_parsed = body
+            
+        return {
+            "success": (status == 200),
+            "status_code": status,
+            "headers": response_headers,
+            "response": body_parsed,
+            "request_payload": {
+                "url": "https://google.serper.dev/search",
+                "headers": {
+                    "X-API-KEY": SERPER_API_KEY[:4] + "..." + SERPER_API_KEY[-4:] if len(SERPER_API_KEY) > 8 else "***",
+                    "Content-Type": "application/json"
+                },
+                "body": {
+                    "q": test_query,
+                    "gl": "es",
+                    "hl": "es",
+                    "num": 1
+                }
+            }
+        }
+    except Exception as e:
+        logger.error(f"Diagnostics test-serper failed: {e}")
+        return {
+            "success": False,
+            "error": str(e)
+        }
 
 app.mount("/", StaticFiles(directory="client", html=True), name="static")
 

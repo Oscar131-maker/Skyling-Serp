@@ -48,8 +48,133 @@
         </div>
     </main>
 
-    <!-- Notification/Toast area could be added -->
-    <div id="notification-area" style="position: fixed; bottom: 20px; right: 20px; z-index: 100;"></div>
+    <!-- Floating Diagnostics Control -->
+    <button id="debug-trigger-btn" class="debug-trigger-btn" onclick="toggleDebugPanel()" title="Consola de Diagnóstico">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+            <path d="M6 8l3 3-3 3"></path>
+            <line x1="11" y1="14" x2="16" y2="14"></line>
+        </svg>
+        <span id="debug-badge" class="debug-badge hidden">0</span>
+    </button>
+
+    <div id="debug-panel" class="debug-panel">
+        <div class="debug-panel-header">
+            <div class="header-title-group">
+                <span class="pulse-dot"></span>
+                <h3>Consola de Diagnóstico</h3>
+            </div>
+            <button class="close-debug-btn" onclick="toggleDebugPanel()">&times;</button>
+        </div>
+        
+        <div class="debug-tabs">
+            <button class="debug-tab-btn active" id="tab-btn-logs" onclick="switchDebugTab('logs')">
+                <span>📋</span> Logs
+            </button>
+            <button class="debug-tab-btn" id="tab-btn-serper" onclick="switchDebugTab('serper')">
+                <span>🚀</span> Test Serper
+            </button>
+            <button class="debug-tab-btn" id="tab-btn-system" onclick="switchDebugTab('system')">
+                <span>⚙️</span> Sistema
+            </button>
+        </div>
+
+        <!-- Logs Tab -->
+        <div class="debug-tab-content active" id="tab-content-logs">
+            <div class="debug-toolbar">
+                <div class="search-filter-wrapper">
+                    <input type="text" id="log-search" placeholder="Filtrar registros..." oninput="filterLogs()">
+                    <select id="log-level-filter" onchange="filterLogs()">
+                        <option value="ALL">Todos los Niveles</option>
+                        <option value="INFO">INFO</option>
+                        <option value="WARNING">WARNING</option>
+                        <option value="ERROR">ERROR</option>
+                    </select>
+                </div>
+                <div class="toolbar-buttons">
+                     <button onclick="loadDebugLogs()" class="btn-icon" title="Actualizar Logs">🔄</button>
+                     <button onclick="clearDebugLogsConsole()" class="btn-icon" title="Limpiar Consola">🧹</button>
+                </div>
+            </div>
+            <div class="debug-auto-refresh">
+                <label class="toggle-switch">
+                    <input type="checkbox" id="auto-refresh-check" onchange="toggleAutoRefresh(this)">
+                    <span class="toggle-slider"></span>
+                </label>
+                <span class="toggle-label">Auto-actualizar (3s)</span>
+            </div>
+            <div class="logs-container" id="logs-container">
+                <div class="logs-placeholder">Cargando logs del servidor...</div>
+            </div>
+        </div>
+
+        <!-- Serper Test Tab -->
+        <div class="debug-tab-content" id="tab-content-serper">
+            <div class="diagnostic-card">
+                <div class="card-row">
+                    <span class="label">API Key Configurada:</span>
+                    <span id="diag-serper-configured" class="value-badge">Verificando...</span>
+                </div>
+                <div class="card-row">
+                    <span class="label">Vista Previa Key:</span>
+                    <span id="diag-serper-preview" class="value-code">-</span>
+                </div>
+            </div>
+
+            <div class="test-runner-section">
+                <h4>Ejecutar Consulta de Diagnóstico</h4>
+                <p class="description">Prueba la conexión directa con google.serper.dev y obtén la respuesta cruda de la API.</p>
+                <div class="test-input-wrapper">
+                    <input type="text" id="test-query-input" value="diseño web" placeholder="Keyword de prueba...">
+                    <button onclick="runSerperDiagnosticTest()" class="btn-run-test">Probar API</button>
+                </div>
+            </div>
+
+            <div class="test-response-section">
+                <div class="section-header">
+                     <h5>Respuesta del Servidor:</h5>
+                     <span id="test-status-badge" class="status-indicator">-</span>
+                </div>
+                <div class="code-viewer-wrapper">
+                     <button class="btn-copy-code" onclick="copyTestResponse()">Copiar</button>
+                     <pre id="test-raw-response" class="code-viewer">Presiona "Probar API" para ejecutar el test...</pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- System Tab -->
+        <div class="debug-tab-content" id="tab-content-system">
+            <div class="system-status-list">
+                <div class="system-status-item">
+                     <div class="status-meta">
+                         <span class="status-title">Base de Datos</span>
+                         <span class="status-desc" id="sys-db-type">-</span>
+                     </div>
+                     <span id="sys-db-status" class="status-value status-checking">Verificando...</span>
+                </div>
+                <div class="system-status-item">
+                     <div class="status-meta">
+                         <span class="status-title">Servidor Backend</span>
+                         <span class="status-desc" id="sys-backend-url">Local API</span>
+                     </div>
+                     <span id="sys-backend-status" class="status-value status-checking">Verificando...</span>
+                </div>
+                <div class="system-status-item">
+                      <div class="status-meta">
+                         <span class="status-title">Hora del Servidor</span>
+                         <span class="status-desc" id="sys-server-timezone">UTC/Local</span>
+                     </div>
+                     <span id="sys-server-time" class="status-value">-</span>
+                </div>
+            </div>
+
+            <button onclick="checkSystemDiagnostics()" class="btn-system-refresh">
+                 🔄 Re-evaluar Sistema
+            </button>
+        </div>
+    </div>
 
     <script src="script.js"></script>
 </body>
