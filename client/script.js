@@ -1,4 +1,4 @@
-const API_URL = "/api";
+const API_URL = window.location.origin + "/api";
 
 // State
 let historyData = [];
@@ -39,10 +39,13 @@ function renderHistory() {
     historyData.forEach(item => {
         const div = document.createElement("div");
         div.className = "history-item";
+        const glLabel = (item.gl || 'es').toUpperCase();
         div.innerHTML = `
             <div class="history-header">
                 <div>
-                    <div class="history-title" title="${item.query}">${item.query}</div>
+                    <div class="history-title" title="${item.query}">
+                        <span class="history-gl-badge">${glLabel}</span>${item.query}
+                    </div>
                     <div class="history-date">${item.date}</div>
                 </div>
                 <button class="history-menu-btn" onclick="toggleMenu(event, '${item.id}')">•••</button>
@@ -51,10 +54,10 @@ function renderHistory() {
             <div id="menu-${item.id}" class="history-menu-dropdown">
                 <button class="menu-option" onclick="renameItem('${item.id}')">
                     ✏️ Editar nombre
-                </button>
+                  </button>
                 <button class="menu-option delete" onclick="deleteItem('${item.id}')">
                     🗑️ Eliminar URL
-                </button>
+                  </button>
             </div>
         `;
 
@@ -118,6 +121,9 @@ async function performSearch() {
     const query = keywordInputEl.value.trim();
     if (!query) return;
 
+    const gl = document.getElementById("country-select").value;
+    const hl = document.getElementById("lang-select").value;
+
     // Show loading state
     const originalBtnContent = document.querySelector('.search-btn').innerHTML;
     document.querySelector('.search-btn').innerHTML = '<div class="loading-spinner"></div>';
@@ -126,7 +132,7 @@ async function performSearch() {
         const res = await fetch(`${API_URL}/search`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ q: query })
+            body: JSON.stringify({ q: query, gl: gl, hl: hl })
         });
 
         if (!res.ok) {

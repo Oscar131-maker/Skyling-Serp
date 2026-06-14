@@ -87,6 +87,8 @@ class HistoryDB(Base):
 
     id = Column(String, primary_key=True, index=True)
     query = Column(String, index=True)
+    gl = Column(String, default="es")
+    hl = Column(String, default="es")
     date_display = Column(String) # The "07 enero 2026" string
     created_at = Column(DateTime, default=datetime.utcnow) # For sorting
     results = Column(JSON)
@@ -94,6 +96,20 @@ class HistoryDB(Base):
 
 # Create tables
 Base.metadata.create_all(bind=engine)
+
+# Database migration: add gl and hl columns if they don't exist
+try:
+    with engine.connect() as conn:
+        for col in ["gl", "hl"]:
+            try:
+                conn.execute(text(f"ALTER TABLE history ADD COLUMN {col} VARCHAR(10) DEFAULT 'es'"))
+                if hasattr(conn, "commit"):
+                    conn.commit()
+                logger.info(f"Database migration: successfully added column '{col}' to 'history' table.")
+            except Exception as e:
+                logger.debug(f"Database column '{col}' already exists or could not be added: {e}")
+except Exception as e:
+    logger.error(f"Failed to perform database migration: {e}")
 
 # Dependency to get DB session
 def get_db():
@@ -185,6 +201,8 @@ def get_history(db: Session = Depends(get_db)):
         {
             "id": item.id,
             "query": item.query,
+            "gl": getattr(item, "gl", "es") or "es",
+            "hl": getattr(item, "hl", "es") or "es",
             "date": item.date_display,
             "results": item.results
         }
@@ -194,8 +212,38 @@ def get_history(db: Session = Depends(get_db)):
 @app.post("/api/search")
 def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_db)):
     query = request.get("q")
+    gl = request.get("gl", "es") or "es"
+    hl = request.get("hl", "es") or "es"
+    
     if not query:
         raise HTTPException(status_code=400, detail="Query is required")
+        
+    # 1. Cache System (30-day limit)
+    from datetime import timedelta
+    
+    cache_entry = db.query(HistoryDB).filter(
+        HistoryDB.query == query,
+        HistoryDB.gl == gl,
+        HistoryDB.hl == hl
+    ).order_by(desc(HistoryDB.created_at)).first()
+    
+    if cache_entry:
+        age = datetime.utcnow() - cache_entry.created_at
+        if age < timedelta(days=30):
+            logger.info(f"CACHE HIT for '{query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days.")
+            return {
+                "id": cache_entry.id,
+                "query": cache_entry.query,
+                "gl": cache_entry.gl,
+                "hl": cache_entry.hl,
+                "date": cache_entry.date_display,
+                "results": cache_entry.results,
+                "cached": True
+            }
+        else:
+            logger.info(f"Cache expired for '{query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days. Fetching from Serperdev.")
+    else:
+        logger.info(f"Cache miss for '{query}' [gl: {gl}, hl: {hl}]. Fetching from Serperdev.")
     
     # Logic for Date string
     meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
@@ -205,7 +253,7 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
     final_results = []
     final_raw = {}
 
-    # 1. search logic
+    # 2. search logic
     if not SERPER_API_KEY:
         logger.warning("No API Key found. Using Mock Data.")
         final_results = [
@@ -230,9 +278,8 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
             conn = http.client.HTTPSConnection("google.serper.dev")
             payload = json.dumps({
                 "q": query,
-                "gl": "es",
-                "hl": "es",
-                "tbs": "qdr:m"
+                "gl": gl,
+                "hl": hl
             })
             headers = {
                 'X-API-KEY': SERPER_API_KEY,
@@ -271,11 +318,13 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
             logger.error(f"Error in search: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
-    # 2. Save to DB
+    # 3. Save to DB
     new_id = str(uuid.uuid4())
     db_item = HistoryDB(
         id=new_id,
         query=query,
+        gl=gl,
+        hl=hl,
         date_display=date_str,
         results=final_results,
         raw_response=final_raw
@@ -287,6 +336,8 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
     return {
         "id": db_item.id,
         "query": db_item.query,
+        "gl": db_item.gl,
+        "hl": db_item.hl,
         "date": db_item.date_display,
         "results": db_item.results
     }
