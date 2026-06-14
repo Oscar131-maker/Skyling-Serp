@@ -28,35 +28,86 @@
     <main>
         <!-- View 1: Input -->
         <div id="search-view" class="search-view">
-            <h2 class="search-title">Ingresar Nueva Keyword</h2>
-            <div class="search-input-wrapper">
-                <input type="text" id="keyword-input" class="search-input" placeholder="diseño web corporativo...">
-                <button class="search-btn" onclick="performSearch()">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M5 12h14M12 5l7 7-7 7"/>
-                    </svg>
-                </button>
-            </div>
-            
-            <div class="search-config-row">
-                <div class="config-group">
-                    <label for="country-select">País (gl):</label>
-                    <select id="country-select" class="config-select">
-                        <option value="es" selected>España (es)</option>
-                        <option value="mx">México (mx)</option>
-                        <option value="ar">Argentina (ar)</option>
-                        <option value="co">Colombia (co)</option>
-                        <option value="cl">Chile (cl)</option>
-                        <option value="pe">Perú (pe)</option>
-                        <option value="us">Estados Unidos (us)</option>
-                    </select>
+            <div class="search-card">
+                <div class="search-card-header">
+                    <div class="search-card-icon">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </div>
+                    <h2>Analizador de Keywords SERP</h2>
+                    <p class="search-card-subtitle">Configura y obtén resultados en tiempo real con datos de Google SERP</p>
                 </div>
-                <div class="config-group">
-                    <label for="lang-select">Idioma (hl):</label>
-                    <select id="lang-select" class="config-select">
-                        <option value="es" selected>Español (es)</option>
-                        <option value="en">Inglés (en)</option>
-                    </select>
+                
+                <div class="search-card-body">
+                    <!-- Keyword Input Group -->
+                    <div class="input-group">
+                        <label for="keyword-input" class="field-label">Keyword a buscar</label>
+                        <div class="keyword-input-wrapper">
+                            <span class="input-icon">🔑</span>
+                            <input type="text" id="keyword-input" class="search-input-modern" placeholder="Ej. diseño web corporativo, comprar casa online...">
+                        </div>
+                    </div>
+                    
+                    <!-- Config Options Group -->
+                    <div class="config-grid">
+                        <!-- Custom Searchable Country Select -->
+                        <div class="config-item">
+                            <label class="field-label">País (gl)</label>
+                            <div class="custom-select-wrapper" id="country-select-wrapper">
+                                <div class="custom-select-trigger" onclick="toggleCustomSelect(event, 'country')">
+                                    <div class="trigger-label-group">
+                                        <span class="trigger-icon">🌐</span>
+                                        <span class="custom-select-value" id="country-display-value">España (es)</span>
+                                    </div>
+                                    <svg class="select-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                                </div>
+                                <div class="custom-options-container" id="country-options-container">
+                                    <div class="custom-search-wrapper">
+                                        <input type="text" id="country-search-input" class="custom-select-search" placeholder="Buscar país..." oninput="filterCustomOptions('country')">
+                                    </div>
+                                    <div class="custom-options-list" id="country-options-list">
+                                        <!-- Options injected by JS -->
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="country-select" value="es">
+                        </div>
+                        
+                        <!-- Custom Searchable Language Select -->
+                        <div class="config-item">
+                            <label class="field-label">Idioma (hl)</label>
+                            <div class="custom-select-wrapper" id="lang-select-wrapper">
+                                <div class="custom-select-trigger" onclick="toggleCustomSelect(event, 'lang')">
+                                    <div class="trigger-label-group">
+                                        <span class="trigger-icon">🗣️</span>
+                                        <span class="custom-select-value" id="lang-display-value">Español (es)</span>
+                                    </div>
+                                    <svg class="select-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                                </div>
+                                <div class="custom-options-container" id="lang-options-container">
+                                    <div class="custom-search-wrapper">
+                                        <input type="text" id="lang-search-input" class="custom-select-search" placeholder="Buscar idioma..." oninput="filterCustomOptions('lang')">
+                                    </div>
+                                    <div class="custom-options-list" id="lang-options-list">
+                                        <!-- Options injected by JS -->
+                                    </div>
+                                </div>
+                            </div>
+                            <input type="hidden" id="lang-select" value="es">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="search-card-footer">
+                    <button class="btn-search-submit" onclick="performSearch()">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <span>Analizar Keyword SERP</span>
+                    </button>
                 </div>
             </div>
         </div>
