@@ -19,7 +19,7 @@ import secrets
 from dotenv import load_dotenv
 
 # Database Imports
-from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc, text, Boolean
+from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc, text, Boolean, inspect
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 
@@ -100,15 +100,17 @@ Base.metadata.create_all(bind=engine)
 
 # Database migration: add gl, hl and is_hidden columns if they don't exist
 try:
-    with engine.connect() as conn:
-        for col, col_type in [("gl", "VARCHAR(10) DEFAULT 'es'"), ("hl", "VARCHAR(10) DEFAULT 'es'"), ("is_hidden", "BOOLEAN DEFAULT 0")]:
+    inspector = inspect(engine)
+    existing_columns = [c["name"] for c in inspector.get_columns("history")]
+    
+    for col, col_type in [("gl", "VARCHAR(10) DEFAULT 'es'"), ("hl", "VARCHAR(10) DEFAULT 'es'"), ("is_hidden", "BOOLEAN DEFAULT FALSE")]:
+        if col not in existing_columns:
             try:
-                conn.execute(text(f"ALTER TABLE history ADD COLUMN {col} {col_type}"))
-                if hasattr(conn, "commit"):
-                    conn.commit()
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE history ADD COLUMN {col} {col_type}"))
                 logger.info(f"Database migration: successfully added column '{col}' to 'history' table.")
             except Exception as e:
-                logger.debug(f"Database column '{col}' already exists or could not be added: {e}")
+                logger.error(f"Failed to add column '{col}' to 'history' table during migration: {e}")
 except Exception as e:
     logger.error(f"Failed to perform database migration: {e}")
 
