@@ -112,16 +112,41 @@ async function deleteItem(id) {
         try {
             await fetch(`${API_URL}/history/${id}`, { method: 'DELETE' });
             loadHistory();
-            if (currentResults.length > 0) resetView(); // Reset if we were viewing it
+            const hasResults = Array.isArray(currentResults) ? currentResults.length > 0 : Object.keys(currentResults).length > 0;
+            if (hasResults) resetView(); // Reset if we were viewing it
         } catch (err) {
             console.error(err);
         }
     }
 }
 
+// Search Type Selector (Single / Bulk)
+let currentSearchType = 'single';
+
+function setSearchType(type) {
+    currentSearchType = type;
+    const btnSingle = document.getElementById("type-single");
+    const btnBulk = document.getElementById("type-bulk");
+    const groupSingle = document.getElementById("keyword-single-group");
+    const groupBulk = document.getElementById("keyword-bulk-group");
+    
+    if (type === 'single') {
+        btnSingle.classList.add("active");
+        btnBulk.classList.remove("active");
+        groupSingle.classList.remove("hidden");
+        groupBulk.classList.add("hidden");
+    } else {
+        btnSingle.classList.remove("active");
+        btnBulk.classList.add("active");
+        groupSingle.classList.add("hidden");
+        groupBulk.classList.remove("hidden");
+    }
+}
+
 // Search Logic
 async function performSearch() {
-    const query = keywordInputEl.value.trim();
+    const isBulk = currentSearchType === 'bulk';
+    const query = isBulk ? document.getElementById("keyword-bulk-input").value.trim() : keywordInputEl.value.trim();
     if (!query) return;
 
     const gl = document.getElementById("country-select").value;
@@ -155,6 +180,7 @@ async function performSearch() {
 
         loadHistoryItem(data);
         keywordInputEl.value = "";
+        document.getElementById("keyword-bulk-input").value = "";
     } catch (err) {
         alert("Error in search: " + err.message);
         incrementDebugBadge();
@@ -165,7 +191,7 @@ async function performSearch() {
 }
 
 function loadHistoryItem(item) {
-    currentResults = item.results || [];
+    currentResults = item.results || (Array.isArray(item.results) ? [] : {});
 
     // Switch View
     searchViewEl.style.display = 'none';
@@ -175,8 +201,6 @@ function loadHistoryItem(item) {
 
     // Highlight active history item
     document.querySelectorAll('.history-item').forEach(el => el.classList.remove('active'));
-    // Ideally we match by ID but we might reconstruct list, so simple check
-    // If not found (e.g. just searched), it might be first one
 }
 
 function resetView() {
@@ -187,39 +211,88 @@ function resetView() {
 }
 
 // Results Rendering
-function renderResults() {
+function renderResults(selectedKeyword = null) {
     resultsListEl.innerHTML = "";
+    const tabsContainer = document.getElementById("bulk-tabs-container");
 
-    currentResults.forEach((res, index) => {
-        const card = document.createElement("div");
-        card.className = "result-card";
+    const isBulk = !Array.isArray(currentResults);
 
-        const position = res.position || (index + 1);
+    if (!isBulk) {
+        tabsContainer.style.display = "none";
+        tabsContainer.innerHTML = "";
+        
+        currentResults.forEach((res, index) => {
+            renderResultCard(res, index);
+        });
+    } else {
+        // It's bulk search!
+        tabsContainer.style.display = "flex";
+        const keywords = Object.keys(currentResults);
 
-        card.innerHTML = `
-            <div class="result-main">
-                <div style="font-size: 1.2rem; font-weight: 500; color: #94a3b8; width: 30px;">
-                    ${position}
-                </div>
-                <div class="result-content">
-                    <a href="${res.link}" target="_blank" class="result-title">${res.title}</a>
-                    <div class="result-link">${res.link}</div>
-                    <div class="result-snippet">${res.snippet}</div>
-                </div>
-                <button class="btn-seo" onclick="toggleMeta(this, '${res.link}')">
-                    Seo Meta 1 click
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M6 9l6 6 6-6"/>
-                    </svg>
-                </button>
+        if (keywords.length === 0) {
+            tabsContainer.style.display = "none";
+            resultsListEl.innerHTML = "<div class='logs-placeholder'>No se encontraron keywords en esta búsqueda.</div>";
+            return;
+        }
+
+        // Set default selected tab
+        if (!selectedKeyword || !currentResults[selectedKeyword]) {
+            selectedKeyword = keywords[0];
+        }
+
+        // Render Tabs
+        tabsContainer.innerHTML = "";
+        keywords.forEach(kw => {
+            const btn = document.createElement("button");
+            btn.className = `bulk-tab-btn ${kw === selectedKeyword ? 'active' : ''}`;
+            btn.textContent = kw;
+            btn.addEventListener("click", () => {
+                renderResults(kw);
+            });
+            tabsContainer.appendChild(btn);
+        });
+
+        // Render Active Tab Results
+        const kwResults = currentResults[selectedKeyword] || [];
+        if (kwResults.length === 0) {
+            resultsListEl.innerHTML = `<div class='logs-placeholder'>No se encontraron resultados para "${selectedKeyword}".</div>`;
+        } else {
+            kwResults.forEach((res, index) => {
+                renderResultCard(res, index);
+            });
+        }
+    }
+}
+
+function renderResultCard(res, index) {
+    const card = document.createElement("div");
+    card.className = "result-card";
+
+    const position = res.position || (index + 1);
+
+    card.innerHTML = `
+        <div class="result-main">
+            <div style="font-size: 1.2rem; font-weight: 500; color: #94a3b8; width: 30px;">
+                ${position}
             </div>
-            <div class="headers-panel">
-                <div class="headers-content">Searching headers...</div>
+            <div class="result-content">
+                <a href="${res.link}" target="_blank" class="result-title">${res.title}</a>
+                <div class="result-link">${res.link}</div>
+                <div class="result-snippet">${res.snippet}</div>
             </div>
-        `;
+            <button class="btn-seo" onclick="toggleMeta(this, '${res.link}')">
+                Seo Meta 1 click
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M6 9l6 6 6-6"/>
+                </svg>
+            </button>
+        </div>
+        <div class="headers-panel">
+            <div class="headers-content">Searching headers...</div>
+        </div>
+    `;
 
-        resultsListEl.appendChild(card);
-    });
+    resultsListEl.appendChild(card);
 }
 
 // Scrape Logic

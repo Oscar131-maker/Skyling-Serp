@@ -41,12 +41,27 @@
                 </div>
                 
                 <div class="search-card-body">
+                    <!-- Search Type Toggle (Single vs Bulk) -->
+                    <div class="search-type-toggle">
+                        <button class="toggle-btn active" id="type-single" onclick="setSearchType('single')">Keyword única</button>
+                        <button class="toggle-btn" id="type-bulk" onclick="setSearchType('bulk')">Búsqueda en Bulk</button>
+                    </div>
+
                     <!-- Keyword Input Group -->
-                    <div class="input-group">
+                    <div class="input-group" id="keyword-single-group">
                         <label for="keyword-input" class="field-label">Keyword a buscar</label>
                         <div class="keyword-input-wrapper">
                             <span class="input-icon">🔑</span>
                             <input type="text" id="keyword-input" class="search-input-modern" placeholder="Ej. diseño web corporativo, comprar casa online...">
+                        </div>
+                    </div>
+
+                    <!-- Bulk Keyword Input Group -->
+                    <div class="input-group hidden" id="keyword-bulk-group">
+                        <label for="keyword-bulk-input" class="field-label">Keywords a buscar (una por línea)</label>
+                        <div class="keyword-input-wrapper">
+                            <span class="input-icon" style="top: 1.25rem; transform: none;">🔑</span>
+                            <textarea id="keyword-bulk-input" class="search-input-modern bulk-textarea" placeholder="Ej.&#10;diseño web corporativo&#10;comprar casa online&#10;posicionamiento seo" rows="4"></textarea>
                         </div>
                     </div>
                     
@@ -115,6 +130,7 @@
         <!-- View 2: Results -->
         <div id="results-view" class="results-view">
             <h2 class="search-title">Resultado de las Serp</h2>
+            <div id="bulk-tabs-container" class="bulk-tabs-container"></div>
             <div id="results-list" class="results-list">
                 <!-- Results injected by JS -->
             </div>

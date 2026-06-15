@@ -19,7 +19,7 @@ import secrets
 from dotenv import load_dotenv
 
 # Database Imports
-from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc, text
+from sqlalchemy import create_engine, Column, String, Integer, JSON, DateTime, desc, text, Boolean
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 
@@ -93,16 +93,17 @@ class HistoryDB(Base):
     created_at = Column(DateTime, default=datetime.utcnow) # For sorting
     results = Column(JSON)
     raw_response = Column(JSON)
+    is_hidden = Column(Boolean, default=False)
 
 # Create tables
 Base.metadata.create_all(bind=engine)
 
-# Database migration: add gl and hl columns if they don't exist
+# Database migration: add gl, hl and is_hidden columns if they don't exist
 try:
     with engine.connect() as conn:
-        for col in ["gl", "hl"]:
+        for col, col_type in [("gl", "VARCHAR(10) DEFAULT 'es'"), ("hl", "VARCHAR(10) DEFAULT 'es'"), ("is_hidden", "BOOLEAN DEFAULT 0")]:
             try:
-                conn.execute(text(f"ALTER TABLE history ADD COLUMN {col} VARCHAR(10) DEFAULT 'es'"))
+                conn.execute(text(f"ALTER TABLE history ADD COLUMN {col} {col_type}"))
                 if hasattr(conn, "commit"):
                     conn.commit()
                 logger.info(f"Database migration: successfully added column '{col}' to 'history' table.")
@@ -194,8 +195,8 @@ USER_AGENTS = [
 
 @app.get("/api/history")
 def get_history(db: Session = Depends(get_db)):
-    # Get all history, ordered by created_at desc
-    items = db.query(HistoryDB).order_by(desc(HistoryDB.created_at)).all()
+    # Get all history, ordered by created_at desc (excluding hidden child queries)
+    items = db.query(HistoryDB).filter(HistoryDB.is_hidden != True).order_by(desc(HistoryDB.created_at)).all()
     # Map to JSON friendly format
     return [
         {
@@ -218,129 +219,268 @@ def search_serp(request: Dict[str, str] = Body(...), db: Session = Depends(get_d
     if not query:
         raise HTTPException(status_code=400, detail="Query is required")
         
-    # 1. Cache System (30-day limit)
+    # Split query by newlines to see if it is bulk
+    queries = [k.strip() for k in query.split("\n") if k.strip()]
+    if not queries:
+         raise HTTPException(status_code=400, detail="No queries provided")
+         
     from datetime import timedelta
-    
-    cache_entry = db.query(HistoryDB).filter(
-        HistoryDB.query == query,
-        HistoryDB.gl == gl,
-        HistoryDB.hl == hl
-    ).order_by(desc(HistoryDB.created_at)).first()
-    
-    if cache_entry:
-        age = datetime.utcnow() - cache_entry.created_at
-        if age < timedelta(days=30):
-            logger.info(f"CACHE HIT for '{query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days.")
-            return {
-                "id": cache_entry.id,
-                "query": cache_entry.query,
-                "gl": cache_entry.gl,
-                "hl": cache_entry.hl,
-                "date": cache_entry.date_display,
-                "results": cache_entry.results,
-                "cached": True
-            }
-        else:
-            logger.info(f"Cache expired for '{query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days. Fetching from Serperdev.")
-    else:
-        logger.info(f"Cache miss for '{query}' [gl: {gl}, hl: {hl}]. Fetching from Serperdev.")
     
     # Logic for Date string
     meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
     now = datetime.now()
     date_str = f"{now.day:02d} {meses[now.month-1]} {now.year}"
-    
-    final_results = []
-    final_raw = {}
 
-    # 2. search logic
-    if not SERPER_API_KEY:
-        logger.warning("No API Key found. Using Mock Data.")
-        final_results = [
-            {
-                "title": "Diseño web corporativo profesional - Moore Marketing (MOCK)",
-                "link": "https://mooremarketing.es/servicios/diseno-web-corporativo/",
-                "snippet": "Diseñamos webs corporativas pensadas para empresas...",
-                "date": "16 dic 2025",
-                "position": 1
-            },
-            {
-                "title": "Diseño de Sitios Web Corporativos B2B - Smart Team (MOCK)",
-                "link": "https://smart-team.io",
-                "snippet": "Creamos webs corporativas de alto rendimiento...",
-                "date": "17 dic 2025",
-                "position": 2
-            }
-        ]
-        final_raw = {"mock": True}
-    else:
-        try:
-            conn = http.client.HTTPSConnection("google.serper.dev")
-            payload = json.dumps({
-                "q": query,
-                "gl": gl,
-                "hl": hl
-            })
-            headers = {
-                'X-API-KEY': SERPER_API_KEY,
-                'Content-Type': 'application/json'
-            }
-            conn.request("POST", "/search", payload, headers)
-            res = conn.getresponse()
-            status = res.status
-            raw_body = res.read().decode("utf-8")
+    # If it is a single keyword query
+    if len(queries) == 1:
+        single_query = queries[0]
+        cache_entry = db.query(HistoryDB).filter(
+            HistoryDB.query == single_query,
+            HistoryDB.gl == gl,
+            HistoryDB.hl == hl
+        ).order_by(desc(HistoryDB.created_at)).first()
+        
+        if cache_entry:
+            age = datetime.utcnow() - cache_entry.created_at
+            if age < timedelta(days=30):
+                logger.info(f"CACHE HIT for '{single_query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days.")
+                return {
+                    "id": cache_entry.id,
+                    "query": cache_entry.query,
+                    "gl": cache_entry.gl,
+                    "hl": cache_entry.hl,
+                    "date": cache_entry.date_display,
+                    "results": cache_entry.results,
+                    "cached": True
+                }
+            else:
+                logger.info(f"Cache expired for '{single_query}' [gl: {gl}, hl: {hl}]. Age: {age.days} days. Fetching from Serperdev.")
+        else:
+            logger.info(f"Cache miss for '{single_query}' [gl: {gl}, hl: {hl}]. Fetching from Serperdev.")
             
-            logger.info(f"Serperdev API requested. Query: '{query}'. HTTP Status: {status}")
-            
-            if status != 200:
-                logger.error(f"Serperdev API Error (Status {status}): {raw_body}")
-                try:
-                    error_json = json.loads(raw_body)
-                    error_msg = error_json.get("message") or error_json.get("error") or raw_body
-                except Exception:
-                    error_msg = raw_body
-                raise HTTPException(
-                    status_code=status if status in [400, 401, 403, 429] else 500,
-                    detail=f"Serperdev API Error: {error_msg}"
-                )
-            
-            response_data = json.loads(raw_body)
-            if "organic" not in response_data and "message" in response_data:
-                logger.warning(f"Serperdev API returned 200 but error/warning message found: {response_data['message']}")
-                raise HTTPException(status_code=400, detail=response_data["message"])
+        final_results = []
+        final_raw = {}
+        
+        if not SERPER_API_KEY:
+            logger.warning("No API Key found. Using Mock Data.")
+            final_results = [
+                {
+                    "title": f"Diseño web corporativo profesional - {single_query} (MOCK)",
+                    "link": "https://mooremarketing.es/servicios/diseno-web-corporativo/",
+                    "snippet": f"Diseñamos webs corporativas pensadas para empresas buscando {single_query}...",
+                    "date": "16 dic 2025",
+                    "position": 1
+                },
+                {
+                    "title": f"Diseño de Sitios Web Corporativos - {single_query} (MOCK)",
+                    "link": "https://smart-team.io",
+                    "snippet": f"Creamos webs de alto rendimiento para {single_query}...",
+                    "date": "17 dic 2025",
+                    "position": 2
+                }
+            ]
+            final_raw = {"mock": True}
+        else:
+            try:
+                conn = http.client.HTTPSConnection("google.serper.dev")
+                payload = json.dumps({
+                    "q": single_query,
+                    "gl": gl,
+                    "hl": hl
+                })
+                headers = {
+                    'X-API-KEY': SERPER_API_KEY,
+                    'Content-Type': 'application/json'
+                }
+                conn.request("POST", "/search", payload, headers)
+                res = conn.getresponse()
+                status = res.status
+                raw_body = res.read().decode("utf-8")
                 
-            final_results = response_data.get("organic", [])
-            final_raw = response_data
+                logger.info(f"Serperdev API requested. Query: '{single_query}'. HTTP Status: {status}")
+                
+                if status != 200:
+                    logger.error(f"Serperdev API Error (Status {status}): {raw_body}")
+                    try:
+                        error_json = json.loads(raw_body)
+                        error_msg = error_json.get("message") or error_json.get("error") or raw_body
+                    except Exception:
+                        error_msg = raw_body
+                    raise HTTPException(
+                        status_code=status if status in [400, 401, 403, 429] else 500,
+                        detail=f"Serperdev API Error: {error_msg}"
+                    )
+                
+                response_data = json.loads(raw_body)
+                final_results = response_data.get("organic", [])
+                final_raw = response_data
+                
+            except HTTPException:
+                raise
+            except Exception as e:
+                logger.error(f"Error in search: {e}")
+                raise HTTPException(status_code=500, detail=str(e))
+                
+        new_id = str(uuid.uuid4())
+        db_item = HistoryDB(
+            id=new_id,
+            query=single_query,
+            gl=gl,
+            hl=hl,
+            date_display=date_str,
+            results=final_results,
+            raw_response=final_raw,
+            is_hidden=False
+        )
+        db.add(db_item)
+        db.commit()
+        db.refresh(db_item)
+        
+        return {
+            "id": db_item.id,
+            "query": db_item.query,
+            "gl": db_item.gl,
+            "hl": db_item.hl,
+            "date": db_item.date_display,
+            "results": db_item.results
+        }
+        
+    else:
+        # Bulk Keyword Search!
+        final_compiled = {}
+        to_fetch = []
+        
+        # 1. Check Cache for each keyword
+        for k in queries:
+            cache_entry = db.query(HistoryDB).filter(
+                HistoryDB.query == k,
+                HistoryDB.gl == gl,
+                HistoryDB.hl == hl
+            ).order_by(desc(HistoryDB.created_at)).first()
             
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Error in search: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
-
-    # 3. Save to DB
-    new_id = str(uuid.uuid4())
-    db_item = HistoryDB(
-        id=new_id,
-        query=query,
-        gl=gl,
-        hl=hl,
-        date_display=date_str,
-        results=final_results,
-        raw_response=final_raw
-    )
-    db.add(db_item)
-    db.commit()
-    db.refresh(db_item)
-    
-    return {
-        "id": db_item.id,
-        "query": db_item.query,
-        "gl": db_item.gl,
-        "hl": db_item.hl,
-        "date": db_item.date_display,
-        "results": db_item.results
-    }
+            if cache_entry:
+                age = datetime.utcnow() - cache_entry.created_at
+                if age < timedelta(days=30):
+                    logger.info(f"CACHE HIT for '{k}' during bulk run [gl: {gl}, hl: {hl}]. Age: {age.days} days.")
+                    final_compiled[k] = cache_entry.results
+                    continue
+            
+            logger.info(f"Cache miss for '{k}' during bulk run [gl: {gl}, hl: {hl}]. Adding to fetch list.")
+            to_fetch.append(k)
+            
+        # 2. Fetch missing keywords from Serperdev (using batch request)
+        if to_fetch:
+            if not SERPER_API_KEY:
+                logger.warning("No API Key found. Using Mock Data for bulk queries.")
+                for k in to_fetch:
+                    mock_res = [
+                        {
+                            "title": f"Diseño web corporativo profesional - {k} (MOCK)",
+                            "link": "https://mooremarketing.es/servicios/diseno-web-corporativo/",
+                            "snippet": f"Diseñamos webs corporativas pensadas para empresas buscando {k}...",
+                            "date": "16 dic 2025",
+                            "position": 1
+                        },
+                        {
+                            "title": f"Diseño de Sitios Web Corporativos - {k} (MOCK)",
+                            "link": "https://smart-team.io",
+                            "snippet": f"Creamos webs de alto rendimiento para {k}...",
+                            "date": "17 dic 2025",
+                            "position": 2
+                        }
+                    ]
+                    final_compiled[k] = mock_res
+                    # Save individually as hidden
+                    new_id_k = str(uuid.uuid4())
+                    db_item_k = HistoryDB(
+                        id=new_id_k,
+                        query=k,
+                        gl=gl,
+                        hl=hl,
+                        date_display=date_str,
+                        results=mock_res,
+                        raw_response={"mock": True},
+                        is_hidden=True
+                    )
+                    db.add(db_item_k)
+            else:
+                try:
+                    conn = http.client.HTTPSConnection("google.serper.dev")
+                    # Send a JSON list of requests to fetch concurrently via Serper batch support
+                    payload = json.dumps([{"q": k, "gl": gl, "hl": hl} for k in to_fetch])
+                    headers = {
+                        'X-API-KEY': SERPER_API_KEY,
+                        'Content-Type': 'application/json'
+                    }
+                    conn.request("POST", "/search", payload, headers)
+                    res = conn.getresponse()
+                    status = res.status
+                    raw_body = res.read().decode("utf-8")
+                    
+                    logger.info(f"Serperdev API batch request for {len(to_fetch)} queries. Status: {status}")
+                    
+                    if status != 200:
+                        logger.error(f"Serperdev Batch API Error (Status {status}): {raw_body}")
+                        raise HTTPException(status_code=status, detail=f"Serperdev Batch API Error: {raw_body}")
+                        
+                    response_list = json.loads(raw_body)
+                    
+                    if not isinstance(response_list, list):
+                        # If for some reason Serper returns a dictionary instead of a list (e.g. error)
+                        if isinstance(response_list, dict) and "message" in response_list:
+                            raise HTTPException(status_code=400, detail=response_list["message"])
+                        raise HTTPException(status_code=500, detail=f"Unexpected response format: {raw_body}")
+                        
+                    for idx, resp in enumerate(response_list):
+                        k = to_fetch[idx]
+                        organic_results = resp.get("organic", [])
+                        final_compiled[k] = organic_results
+                        
+                        # Save k individually in database as a hidden cache entry
+                        new_id_k = str(uuid.uuid4())
+                        db_item_k = HistoryDB(
+                            id=new_id_k,
+                            query=k,
+                            gl=gl,
+                            hl=hl,
+                            date_display=date_str,
+                            results=organic_results,
+                            raw_response=resp,
+                            is_hidden=True
+                        )
+                        db.add(db_item_k)
+                        
+                except HTTPException:
+                    raise
+                except Exception as e:
+                    logger.error(f"Error in batch search: {e}")
+                    raise HTTPException(status_code=500, detail=str(e))
+                    
+        # 3. Save the main bulk history entry (visible)
+        new_id = str(uuid.uuid4())
+        query_display = ", ".join(queries)
+        db_item = HistoryDB(
+            id=new_id,
+            query=query_display,
+            gl=gl,
+            hl=hl,
+            date_display=date_str,
+            results=final_compiled,
+            raw_response={"bulk": True, "queries": queries},
+            is_hidden=False
+        )
+        db.add(db_item)
+        db.commit()
+        db.refresh(db_item)
+        
+        return {
+            "id": db_item.id,
+            "query": db_item.query,
+            "gl": db_item.gl,
+            "hl": db_item.hl,
+            "date": db_item.date_display,
+            "results": db_item.results
+        }
 
 @app.delete("/api/history/{item_id}")
 def delete_history_item(item_id: str, db: Session = Depends(get_db)):
